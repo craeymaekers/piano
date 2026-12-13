@@ -500,6 +500,7 @@ async function readZip(blob) {
 /* ------------------------------------------------------------------ router */
 
 let leaveGuard = null; // () => boolean; false keeps the user on the page
+let viewCleanup = null; // () => void; runs when the current view is left
 let currentHash = location.hash;
 
 function go(hash) { location.hash = hash; }
@@ -513,12 +514,14 @@ async function route() {
   }
   leaveGuard = null;
   currentHash = location.hash;
+  if (viewCleanup) { const fn = viewCleanup; viewCleanup = null; fn(); }
   releaseViewUrls();
   const parts = (location.hash.replace(/^#\/?/, '') || '').split('/');
   try {
     if (parts[0] === 'new') await renderEditor(null);
     else if (parts[0] === 'edit' && parts[1]) await renderEditor(decodeURIComponent(parts[1]));
     else if (parts[0] === 'piece' && parts[1]) await renderPiece(decodeURIComponent(parts[1]));
+    else if (parts[0] === 'play' && parts[1]) await renderPlayer(decodeURIComponent(parts[1]), Number(parts[2]) || 1);
     else if (parts[0] === 'settings') await renderSettings();
     else await renderLibrary();
   } catch (e) {
@@ -679,7 +682,11 @@ async function renderPiece(id) {
           </div>
         </div>
         <div class="piece-actions">
-          <button type="button" class="btn primary" id="print">
+          <a class="btn primary" id="play" href="#/play/${encodeURIComponent(piece.id)}/1">
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            Full screen
+          </a>
+          <button type="button" class="btn" id="print">
             <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M7 9V3h10v6M7 18H5a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M7 14h10v7H7z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
             Print
           </button>
@@ -689,7 +696,9 @@ async function renderPiece(id) {
       <div class="sheets">
         ${pages.map((p, i) => `
           <figure class="sheet-wrap">
-            <img class="sheet" src="${blobUrl(p.image)}" alt="${esc(piece.title)}, page ${i + 1} of ${pages.length}">
+            <a href="#/play/${encodeURIComponent(piece.id)}/${i + 1}" class="sheet-link" title="Open full screen">
+              <img class="sheet" src="${blobUrl(p.image)}" alt="${esc(piece.title)}, page ${i + 1} of ${pages.length}">
+            </a>
             ${pages.length > 1 ? `<figcaption class="no-print">Page ${i + 1} of ${pages.length}</figcaption>` : ''}
           </figure>`).join('')}
       </div>
@@ -700,6 +709,194 @@ async function renderPiece(id) {
     await Promise.all($$('.sheet').map((img) => (img.complete ? null : img.decode().catch(() => null))));
     window.print();
   });
+}
+
+/* ---------------------------------------------------------- full screen */
+
+const FIT_KEY = 'repertoire.fit';
+
+async function renderPlayer(id, startPage) {
+  const piece = await store.getPiece(id);
+  if (!piece) { go('#/'); return; }
+  const pages = await store.getPages(piece);
+  if (!pages.length) { go('#/piece/' + encodeURIComponent(id)); return; }
+  const total = pages.length;
+  let idx = Math.min(Math.max(startPage, 1), total) - 1;
+  let fit = localStorage.getItem(FIT_KEY) === 'width' ? 'width' : 'page';
+  const fsEnabled = !!(document.fullscreenEnabled || document.webkitFullscreenEnabled);
+  const closeHref = '#/piece/' + encodeURIComponent(piece.id);
+  document.title = `${piece.title} · Repertoire`;
+
+  appEl.innerHTML = `
+    <div class="player fit-${fit}" id="player">
+      <div class="player-bar" id="pbar">
+        <a class="pbtn" href="${closeHref}" aria-label="Close full screen" title="Close (Esc)">
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+        </a>
+        <div class="ptitle"><strong>${esc(piece.title)}</strong><span>${esc(piece.composer || '')}</span></div>
+        ${total > 1 ? `<div class="pnav">
+          <button type="button" class="pbtn" id="pprev" aria-label="Previous page" title="Previous page (←)">
+            <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <span class="pcount" id="pcount" aria-live="polite"></span>
+          <button type="button" class="pbtn" id="pnext" aria-label="Next page" title="Next page (→)">
+            <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+        </div>` : ''}
+        <button type="button" class="pbtn" id="pfit"></button>
+        ${fsEnabled ? `<button type="button" class="pbtn" id="pfs" aria-label="Fill the whole screen" title="Fill the whole screen">
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>` : ''}
+      </div>
+      <div class="stage" id="stage">
+        ${pages.map((p, i) => `<img class="pimg" src="${blobUrl(p.image)}" alt="${esc(piece.title)}, page ${i + 1} of ${total}"${i === idx ? '' : ' hidden'}>`).join('')}
+      </div>
+    </div>`;
+  document.body.classList.add('playing');
+
+  const player = $('#player');
+  const stage = $('#stage');
+  const imgs = $$('.pimg', stage);
+  const fitBtn = $('#pfit');
+
+  const drawFit = () => {
+    player.classList.toggle('fit-page', fit === 'page');
+    player.classList.toggle('fit-width', fit === 'width');
+    fitBtn.innerHTML = fit === 'page'
+      ? '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M3 12h18M7 8l-4 4 4 4M17 8l4 4-4 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="lbl">Full width</span>'
+      : '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><rect x="6" y="3" width="12" height="18" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/></svg><span class="lbl">Whole page</span>';
+    fitBtn.title = (fit === 'page' ? 'Bigger notes, scroll down to read' : 'Show the whole page') + ' (F)';
+    fitBtn.setAttribute('aria-label', fit === 'page' ? 'Switch to full width' : 'Switch to whole page');
+  };
+
+  const show = (i) => {
+    idx = i;
+    imgs.forEach((img, k) => { img.hidden = k !== i; });
+    stage.scrollTop = 0;
+    if (total > 1) {
+      $('#pcount').textContent = `${i + 1} / ${total}`;
+      $('#pprev').disabled = i === 0;
+      $('#pnext').disabled = i === total - 1;
+    }
+    const hash = `#/play/${encodeURIComponent(piece.id)}/${i + 1}`;
+    history.replaceState(null, '', hash);
+    currentHash = location.hash;
+  };
+
+  // In full-width mode a "next" first scrolls down the page, then turns it.
+  const atBottom = () => stage.scrollTop + stage.clientHeight >= stage.scrollHeight - 4;
+  const atTop = () => stage.scrollTop <= 4;
+  const step = () => Math.round(stage.clientHeight * 0.85);
+  const next = () => {
+    if (fit === 'width' && !atBottom()) stage.scrollBy({ top: step(), behavior: 'smooth' });
+    else if (idx < total - 1) show(idx + 1);
+  };
+  const prev = () => {
+    if (fit === 'width' && !atTop()) stage.scrollBy({ top: -step(), behavior: 'smooth' });
+    else if (idx > 0) show(idx - 1);
+  };
+  const toggleFit = () => {
+    fit = fit === 'page' ? 'width' : 'page';
+    localStorage.setItem(FIT_KEY, fit);
+    drawFit();
+    stage.scrollTop = 0;
+  };
+
+  // Controls hide after a few seconds; tap the music (or move the mouse) to bring them back.
+  let idleTimer;
+  const wake = () => {
+    player.classList.remove('idle');
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => player.classList.add('idle'), 3500);
+  };
+  const sleep = () => { clearTimeout(idleTimer); player.classList.add('idle'); };
+  // Touch toggles the buttons; with a mouse, moving it already shows them, so a click just keeps them.
+  let lastPointer = 'mouse';
+  stage.addEventListener('pointerdown', (e) => { lastPointer = e.pointerType; });
+  stage.addEventListener('click', () => {
+    if (lastPointer === 'mouse' || player.classList.contains('idle')) wake(); else sleep();
+  });
+  player.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse') wake(); });
+  $('#pbar').addEventListener('click', wake);
+
+  if (total > 1) {
+    $('#pprev').addEventListener('click', prev);
+    $('#pnext').addEventListener('click', next);
+  }
+  fitBtn.addEventListener('click', toggleFit);
+
+  // Keyboard and Bluetooth page-turner pedals (they send arrow / Page Up/Down keys).
+  const onKey = (e) => {
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    switch (e.key) {
+      case 'ArrowRight': case 'ArrowDown': case 'PageDown': case ' ': case 'Enter':
+        e.preventDefault(); next(); break;
+      case 'ArrowLeft': case 'ArrowUp': case 'PageUp': case 'Backspace':
+        e.preventDefault(); prev(); break;
+      case 'Home': e.preventDefault(); show(0); break;
+      case 'End': e.preventDefault(); show(total - 1); break;
+      case 'f': case 'F': e.preventDefault(); toggleFit(); break;
+      case 'Escape':
+        if (!(document.fullscreenElement || document.webkitFullscreenElement)) go(closeHref);
+        break;
+      default:
+    }
+  };
+  document.addEventListener('keydown', onKey);
+
+  // Fill the whole screen (where the browser allows it, e.g. iPad, Android, computers).
+  const isFs = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+  const exitFs = () => {
+    if (!isFs()) return;
+    (document.exitFullscreen || document.webkitExitFullscreen).call(document)?.catch?.(() => {});
+  };
+  const onFsChange = () => {
+    const b = $('#pfs');
+    if (b) b.classList.toggle('on', isFs());
+  };
+  if (fsEnabled) {
+    $('#pfs').addEventListener('click', () => {
+      if (isFs()) { exitFs(); return; }
+      const el = document.documentElement;
+      const r = (el.requestFullscreen || el.webkitRequestFullscreen).call(el);
+      if (r && r.catch) r.catch(() => toast('This browser does not allow full screen here.', true));
+    });
+    document.addEventListener('fullscreenchange', onFsChange);
+    document.addEventListener('webkitfullscreenchange', onFsChange);
+  }
+
+  // Keep the screen on while the music is open.
+  let wakeLock = null;
+  const lockScreen = async () => {
+    try {
+      if ('wakeLock' in navigator && document.visibilityState === 'visible' && !wakeLock) {
+        wakeLock = await navigator.wakeLock.request('screen');
+        wakeLock.addEventListener('release', () => { wakeLock = null; });
+      }
+    } catch (_) { /* not allowed or not supported */ }
+  };
+  const onVisible = () => { if (document.visibilityState === 'visible') lockScreen(); };
+  document.addEventListener('visibilitychange', onVisible);
+  lockScreen();
+
+  viewCleanup = () => {
+    document.removeEventListener('keydown', onKey);
+    document.removeEventListener('visibilitychange', onVisible);
+    document.removeEventListener('fullscreenchange', onFsChange);
+    document.removeEventListener('webkitfullscreenchange', onFsChange);
+    clearTimeout(idleTimer);
+    if (wakeLock) wakeLock.release().catch(() => {});
+    exitFs();
+    document.body.classList.remove('playing');
+  };
+
+  drawFit();
+  show(idx);
+  wake();
+  if (!localStorage.getItem('repertoire.playerHint')) {
+    localStorage.setItem('repertoire.playerHint', '1');
+    toast('Tap the music to show or hide the buttons');
+  }
 }
 
 /* ------------------------------------------------------------------ editor */

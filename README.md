@@ -9,6 +9,7 @@ Plain HTML, CSS and JavaScript: no build step, no server, no account.
 - **Library** with search (title, composer, tag), tag filters and sorting.
 - **Multi-page pieces**: add several photos at once, reorder, rotate or remove pages.
 - **Automatic clean-up** per page: *Clean up* (evens out shadows, whitens the paper, darkens the notes), *Black & white* (stronger, for very poor photos) or *Original photo*. Tap a page to compare with the original.
+- **Full screen** for lessons: fills the screen (or its half in split screen next to a video call), whole page or full width, keeps the screen awake. Turn pages with the on-screen arrows, the keyboard (arrows, Page Up/Down, space) or a Bluetooth page-turner pedal. In full-width mode the pedal first scrolls down, then turns the page.
 - **Print** a piece: one sheet per page, without any app buttons.
 - **Saved on the device** in the browser's IndexedDB, so nothing is lost when the app or device restarts. Works offline once opened.
 - **Backup**: download a `.zip` with everything, and import it on another device.
