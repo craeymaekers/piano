@@ -1,6 +1,6 @@
 /* Offline support: the app shell is cached so the repertoire opens without a connection.
  * Network first (so updates arrive), cache as fallback. Sheets themselves live in IndexedDB. */
-const CACHE = 'repertoire-v2';
+const CACHE = 'repertoire-v3';
 const ASSETS = [
   './',
   'index.html',

@@ -348,24 +348,25 @@ code { background: var(--paper-2); padding: 1px 6px; border-radius: 5px; font-si
 .sheet-link { display: block; cursor: zoom-in; }
 body.playing { overflow: hidden; }
 body.playing .topbar { display: none; }
-.player { position: fixed; inset: 0; z-index: 40; background: #fff; }
+.player { position: fixed; inset: 0; z-index: 40; background: #fff; display: flex; flex-direction: column; }
 .player.idle { cursor: none; }
 .stage {
-  position: absolute; inset: 0; overflow: auto; -webkit-overflow-scrolling: touch;
+  position: relative; flex: 1 1 auto; min-height: 0; overflow: auto; -webkit-overflow-scrolling: touch;
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
 }
 .pimg[hidden] { display: none; }
+.player:not(.idle) .stage { padding-top: 0; }
 .fit-page .stage { display: flex; align-items: center; justify-content: center; overflow: hidden; }
 .fit-page .pimg { max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; }
 .fit-width .pimg { width: 100%; max-width: none; height: auto; }
 .player-bar {
-  position: absolute; top: 0; left: 0; right: 0; z-index: 2;
+  /* Takes its own space above the music (never covers it); hidden when idle so the music grows. */
+  flex: none; position: relative; z-index: 2;
   display: flex; align-items: center; gap: 8px;
   padding: calc(8px + env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 8px max(12px, env(safe-area-inset-left));
-  background: rgba(31, 42, 68, .92); color: #fff;
-  transition: opacity .25s ease, transform .25s ease;
+  background: #1f2a44; color: #fff;
 }
-.player.idle .player-bar { opacity: 0; transform: translateY(-100%); pointer-events: none; }
+.player.idle .player-bar { display: none; }
 .pbtn {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
   min-width: 44px; height: 44px; padding: 0 12px; flex: none;
